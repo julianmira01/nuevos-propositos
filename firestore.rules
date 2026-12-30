@@ -1,0 +1,76 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // config/pareja se edita solo desde la consola de Firebase: { correos: ["a@…", "b@…"] } en minúsculas.
+    function esPareja() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() in get(/databases/$(database)/documents/config/pareja).data.correos;
+    }
+    function textoValido(max) {
+      return request.resource.data.texto is string
+        && request.resource.data.texto.size() > 0
+        && request.resource.data.texto.size() <= max;
+    }
+
+    match /miembros/{uid} {
+      allow read: if esPareja();
+      allow write: if esPareja() && uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['nombre'])
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.size() <= 60;
+    }
+
+    match /propositos/{id} {
+      function valido() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['anio', 'texto', 'de', 'creado', 'cumplidoEl'])
+          && d.anio is int && d.anio >= 2000 && d.anio <= 2100
+          && textoValido(200)
+          && d.de is string
+          && d.creado is timestamp
+          && (d.cumplidoEl == null || d.cumplidoEl is timestamp);
+      }
+      allow read, delete: if esPareja();
+      allow create, update: if esPareja() && valido();
+    }
+
+    match /fotos/{id} {
+      allow read, delete: if esPareja();
+      allow create: if esPareja()
+        && request.resource.data.keys().hasOnly(['proposito', 'anio', 'datos', 'tipo', 'creado'])
+        && request.resource.data.proposito is string
+        && request.resource.data.anio is int
+        && request.resource.data.datos is bytes
+        && request.resource.data.datos.size() <= 400000
+        && request.resource.data.tipo in ['idea', 'logro']
+        && request.resource.data.creado is timestamp;
+    }
+
+    // Selladas: no se editan ni se borran, y solo quien la escribió puede leerla antes de tiempo.
+    match /cartas/{anio}/de/{uid} {
+      // La misma hora que apertura() en public/logica.js.
+      function abierta() {
+        return request.time >= timestamp.date(int(anio), 12, 31) + duration.value(12, 'h');
+      }
+      allow read: if esPareja() && (uid == request.auth.uid || abierta());
+      allow create: if esPareja() && uid == request.auth.uid
+        && anio.matches('20[0-9][0-9]')
+        && request.resource.data.keys().hasOnly(['texto'])
+        && textoValido(5000);
+    }
+
+    match /bienvenida/carta {
+      allow read: if esPareja();
+      allow create, update: if esPareja()
+        && request.resource.data.keys().hasOnly(['texto', 'de', 'vista'])
+        && request.resource.data.de == request.auth.uid
+        && (resource == null || resource.data.de == request.auth.uid)
+        && request.resource.data.vista is bool
+        && textoValido(5000);
+      allow update: if esPareja()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vista'])
+        && request.resource.data.vista is bool;
+    }
+  }
+}
