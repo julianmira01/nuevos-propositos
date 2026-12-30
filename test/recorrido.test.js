@@ -94,6 +94,11 @@ test('el recorrido completo', async (t) => {
   await paso('él escribe la carta de bienvenida', async () => {
     await entrar(luis, 'Luis', '#escribir-carta');
     await luis.locator('textarea').fill('Mi amor:\n\nEste álbum es para nosotros.\n<b>Te quiero.</b>\n\nLuis');
+    await luis.getByRole('button', { name: 'Vista previa' }).click();
+    await luis.getByRole('button', { name: 'Abrir la carta' }).click();
+    await luis.getByRole('button', { name: 'Abrir la carta' }).click(); // el segundo toque salta la animación
+    await luis.locator('.hoja').getByText('Mi amor:').waitFor();
+    await luis.getByRole('button', { name: 'Abrir nuestro álbum' }).click({ timeout: 1000 });
     await luis.getByRole('button', { name: 'Guardar carta' }).click();
     await luis.locator('.ficha').waitFor({ state: 'detached' });
   });
@@ -110,7 +115,7 @@ test('el recorrido completo', async (t) => {
     await ana.waitForTimeout(500);
     await ana.reload();
     await ana.getByRole('heading', { name: String(actual) }).waitFor();
-    assert.equal(await ana.locator('.sobre').count(), 0);
+    assert.equal(await ana.locator('button.sobre').count(), 0);
   });
 
   await paso('agregan propósitos y cada uno ve los del otro', async () => {
@@ -138,6 +143,19 @@ test('el recorrido completo', async (t) => {
     await captura(ana, '04-confeti');
     await ana.locator('.detalle input[type=file]').setInputFiles(await fotoPrueba(ana, ['#f7b267', '#f25c54', '#5b2a86']));
     await ana.locator('.tira li').nth(1).waitFor();
+    await ana.getByRole('button', { name: 'Ver foto inicial, 1 de 2' }).click();
+    await ana.getByText('Foto inicial (1 de 2)').waitFor();
+    assert.equal(await ana.locator('.visor').getByRole('button', { name: 'Borrar foto' }).count(), 1);
+    await ana.getByRole('button', { name: 'Foto siguiente' }).click();
+    await ana.getByText('Foto del momento (2 de 2)').waitFor();
+    await ana.waitForTimeout(700);
+    assert.equal(await ana.locator('.carrete').evaluate((c) => Math.round(c.scrollLeft / c.clientWidth)), 1);
+    await ana.getByRole('button', { name: 'Volver' }).click();
+    await ana.locator('.visor').waitFor({ state: 'detached' });
+    await ana.getByRole('button', { name: 'Cambiar fecha' }).click();
+    await ana.getByLabel('¿Qué día lo cumplieron?').fill(`${actual}-01-01`);
+    await ana.getByRole('button', { name: 'Guardar cambios' }).click();
+    await ana.getByText(`Cumplido el 1 de enero de ${actual}`).waitFor();
     await ana.waitForTimeout(3500);
     await captura(ana, '05-detalle');
     await ana.getByRole('button', { name: 'Cerrar', exact: true }).click();
@@ -151,11 +169,16 @@ test('el recorrido completo', async (t) => {
   await paso('editan y borran', async () => {
     await agregar(luis, 'Uno de más', 'Mío', await fotoPrueba(luis, ['#000', '#fff']));
     await luis.locator('.polaroid', { hasText: 'Uno de más' }).click();
+    await luis.locator('.detalle .texto').click(); // tocar dentro no cierra
+    await luis.mouse.click(3, 3); // tocar fuera, sí
+    await luis.locator('.detalle').waitFor({ state: 'detached' });
+    await luis.locator('.polaroid', { hasText: 'Uno de más' }).click();
     await luis.getByRole('button', { name: 'Editar' }).click();
     await luis.locator('input[name=texto]').fill('Corregido');
     await luis.getByRole('button', { name: 'Guardar cambios' }).click();
     await luis.locator('.detalle').getByText('Corregido').waitFor();
-    await luis.getByRole('button', { name: 'Borrar', exact: true }).click();
+    await luis.getByRole('button', { name: 'Editar' }).click();
+    await luis.getByRole('button', { name: 'Borrar propósito' }).click();
     await luis.locator('.detalle').waitFor({ state: 'detached' });
     await ana.getByText('1 de 4 cumplido').waitFor();
   });
@@ -186,16 +209,16 @@ test('el recorrido completo', async (t) => {
     await ana.getByRole('button', { name: `Ver nuestro ${actual - 1}` }).click();
     await captura(ana, '08-resumen');
     const sigue = ana.getByRole('button', { name: 'Siguiente' });
-    await sigue.click();
-    await ana.getByText('Cumplido el único propósito').last().waitFor();
+    await ana.getByText('Un sueño cumplido').waitFor();
     await sigue.click();
     await ana.waitForTimeout(2600);
     await captura(ana, '09-resumen-foto');
     await sigue.click();
     await ana.locator('.escena').getByText('Lo logramos, mi vida').waitFor();
     await sigue.click();
-    await ana.getByRole('button', { name: 'Terminar' }).click();
+    await ana.getByRole('button', { name: `Ir a nuestro ${actual}` }).click();
     await ana.locator('.resumen').waitFor({ state: 'detached' });
+    await ana.getByRole('heading', { name: String(actual) }).waitFor();
   });
 
   await paso('nada se sale de la pantalla ni lanza errores', async () => {
